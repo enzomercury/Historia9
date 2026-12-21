@@ -1,0 +1,45 @@
+/* =====================================================================
+   TARJETA · dibuja el comprobante de la clase y el reconocimiento final
+   en un canvas (1600 × 1000) y lo devuelve como imagen PNG.
+   ===================================================================== */
+(function (G) {
+'use strict';
+// Fondo blanco siempre, aunque el curso esté en oscuro: se lee mejor impresa. n, d y te son los tonos con contraste suficiente para texto.
+const C = { f: '#FFFFFF', t: '#1E2430', m: '#5A5F69', o: '#9C2F24', o2: '#B4493A', a: '#BD8420', n: '#9C2F24', d: '#8A5A0B', te: '#1F4E6B', l: '#D9D3C7', v: '#ECE7DC' }, TIT = 'Newsreader,Georgia,serif', TXT = 'Inter,sans-serif', MONO = '"JetBrains Mono",monospace';
+const W = 1600, H = 1000;
+const lienzo = async () => { try { await Promise.all(['700 40px Newsreader', '500 24px Inter', '700 24px Inter', '500 20px "JetBrains Mono"'].map(f => document.fonts.load(f))); } catch {}
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = C.f; x.fillRect(0, 0, W, H);
+  /* Sello de agua: meridianos y paralelos de un mapa antiguo */
+  x.save(); x.strokeStyle = 'rgba(138,90,11,.1)'; x.lineWidth = 1.5; for (let i = 1; i < 9; i++) { x.beginPath(); x.ellipse(1420, 150, 62 * i, 500, 0, 0, 7); x.stroke(); x.beginPath(); x.ellipse(1420, 150, 500, 62 * i, 0, 0, 7); x.stroke(); } x.restore();
+  x.strokeStyle = C.l; x.lineWidth = 2; x.strokeRect(20, 20, W - 40, H - 40); x.lineWidth = 1; x.strokeRect(28, 28, W - 56, H - 56);
+  return [c, x]; };
+const grad = (x, a, b) => { const g = x.createLinearGradient(a, 0, b, 0); g.addColorStop(0, C.o); g.addColorStop(.45, C.o2); g.addColorStop(1, C.a); return g; };
+const rr = (x, a, b, w, h, r) => { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); };
+const texto = (x, t, a, b, f, col, al = 'left', max = 9999) => { x.font = f; x.fillStyle = col; x.textAlign = al; x.textBaseline = 'alphabetic'; t = String(t); if (x.measureText(t).width > max) { while (t.length > 1 && x.measureText(t + '…').width > max) t = t.slice(0, -1); t = t.trimEnd() + '…'; } x.fillText(t, a, b); };
+const ajusta = (x, t, max, peso, fam, de, a) => { let s = de; do { x.font = `${peso} ${s}px ${fam}`; s -= 2; } while (x.measureText(t).width > max && s > a); return x.font; };
+const parrafo = (x, t, a, b, f, col, max, alto, lin = 9, al = 'left') => { x.font = f; const L = []; let l = ''; for (const p of String(t).split(' ')) { if (x.measureText(l + p).width > max && l) { L.push(l.trim()); l = ''; } l += p + ' '; } L.push(l.trim()); L.slice(0, lin).forEach((q, i) => texto(x, i === lin - 1 && L.length > lin ? q + '…' : q, a, b + i * alto, f, col, al, max)); return Math.min(L.length, lin); };
+const logo = (x, a, b) => { rr(x, a, b, 76, 62, 6); x.fillStyle = C.o; x.fill(); x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1.5; x.strokeRect(a + 5, b + 5, 66, 52); texto(x, 'H', a + 30, b + 45, `700 40px ${TIT}`, '#fff', 'center'); texto(x, '27', a + 56, b + 45, `600 19px ${TIT}`, '#fff', 'center'); };
+const barra = (x, a, b, w, h, p) => { rr(x, a, b, w, h, h / 2); x.fillStyle = C.v; x.fill(); if (p > 0) { const q = Math.max(h, w * p / 100); rr(x, a, b, q, h, h / 2); x.fillStyle = grad(x, a, a + w); x.fill(); } };
+const panel = (x, a, b, w, h) => { rr(x, a, b, w, h, 8); x.fillStyle = 'rgba(255,255,255,.92)'; x.fill(); x.strokeStyle = C.l; x.lineWidth = 1.5; x.stroke(); };
+const cab = (x, cfg) => { logo(x, 70, 56); texto(x, `${cfg.asignatura.toUpperCase()} ${cfg.anio}`, 168, 82, `700 31px ${TIT}`, C.t, 'left', 960); texto(x, [cfg.profesor, cfg.nivel].filter(Boolean).join(' · '), 168, 113, `500 23px ${TXT}`, C.m, 'left', 900); };
+const blob = c => new Promise((ok, mal) => c.toBlob(b => b ? ok(b) : mal(new Error('No se pudo crear la imagen')), 'image/png'));
+const MENSAJES = n => [[100, 'Terminaste el curso. La Historia no terminó: ahora también la escribís vos.'], [75, 'Estás en la recta final. Ya podés explicar el presente mirando de dónde viene.'], [40, 'Ya trabajás con fuentes, comparás versiones y argumentás. Eso es pensar históricamente.'], [12, 'Tus preguntas al pasado son cada vez mejores. De eso se trata este oficio.'], [0, 'Toda investigación empieza con una pregunta. La tuya ya empezó.']].find(x => n >= x[0])[1];
+
+G.TARJETA = {
+  mensaje: d => `${d.hechas > 0 ? '¡Buen trabajo! ' + (d.hechas === 1 ? 'Hoy completaste una actividad.' : `Hoy completaste ${d.hechas} actividades.`) : 'Cada clase suma, también las de leer y pensar.'} ${MENSAJES(d.pc)}${d.pc < 100 ? ' La próxima clase podés continuar exactamente desde donde terminaste.' : ''}`,
+  clase: async (d, cfg) => { const [c, x] = await lienzo(); cab(x, cfg); rr(x, 1206, 62, 324, 48, 24); x.fillStyle = 'rgba(31,78,107,.08)'; x.fill(); x.strokeStyle = 'rgba(31,78,107,.5)'; x.lineWidth = 1.5; x.stroke(); texto(x, 'COMPROBANTE DE CLASE', 1368, 93, `700 19px ${TXT}`, C.te, 'center');
+    texto(x, 'ESTUDIANTE', 70, 196, `700 19px ${TXT}`, C.n); const n = d.nombre + ''; ajusta(x, n, d.grupo ? 1180 : 1440, 700, TIT, 76, 38); const f = x.font; texto(x, n, 66, 266, f, C.t, 'left', d.grupo ? 1200 : 1460); if (d.grupo) { texto(x, 'GRUPO', 1530, 196, `700 19px ${TXT}`, C.n, 'right'); texto(x, d.grupo, 1530, 258, `700 44px ${TIT}`, C.t, 'right', 230); }
+    panel(x, 70, 306, 930, 390); const cel = (t, v, a, b, w, s = 27) => { texto(x, t, a, b, `700 17px ${TXT}`, C.m); texto(x, v, a, b + 37, `600 ${s}px ${TIT}`, C.t, 'left', w); };
+    cel('FECHA', d.fecha, 106, 356, 430); cel('HORARIO', d.horario, 556, 356, 200); cel('TIEMPO DE TRABAJO', d.tiempo, 766, 356, 210); x.strokeStyle = C.l; x.beginPath(); x.moveTo(106, 420); x.lineTo(964, 420); x.stroke();
+    cel('MÓDULO', d.modulo, 106, 458, 850); cel('ÚLTIMA LECCIÓN', d.leccion, 106, 540, 850); cel('ÚLTIMA ACTIVIDAD', d.actividad, 106, 622, 850);
+    panel(x, 1030, 306, 500, 390); const cx = 1158, cy = 440, r = 84; x.lineCap = 'round'; x.lineWidth = 20; x.strokeStyle = C.v; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.stroke(); if (d.pc > 0) { x.strokeStyle = grad(x, cx - r, cx + r); x.beginPath(); x.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * d.pc / 100); x.stroke(); } x.lineCap = 'butt'; texto(x, d.pc + ' %', cx, cy + 15, `700 44px ${TIT}`, C.t, 'center'); texto(x, 'PROGRESO DEL CURSO', cx, 568, `700 16px ${TXT}`, C.m, 'center');
+    texto(x, d.ap, 1290, 404, `700 54px ${TIT}`, C.te); texto(x, 'ACTIVIDADES', 1290, 430, `700 16px ${TXT}`, C.m); texto(x, 'COMPLETADAS', 1290, 451, `700 16px ${TXT}`, C.m); texto(x, d.pe, 1290, 524, `700 54px ${TIT}`, C.d); texto(x, 'ACTIVIDADES', 1290, 550, `700 16px ${TXT}`, C.m); texto(x, 'PENDIENTES', 1290, 571, `700 16px ${TXT}`, C.m);
+    texto(x, 'PROGRESO DEL MÓDULO', 1066, 624, `700 16px ${TXT}`, C.m); texto(x, d.pm + ' %', 1494, 626, `700 24px ${TIT}`, C.t, 'right'); barra(x, 1066, 642, 428, 20, d.pm);
+    barra(x, 70, 730, 1460, 16, d.pc); parrafo(x, G.TARJETA.mensaje(d), 70, 792, `500 27px ${TXT}`, C.t, 1460, 38, 3);
+    texto(x, 'CÓDIGO PARA RECUPERAR TU PROGRESO EN OTRA COMPUTADORA', 70, 902, `700 15px ${TXT}`, C.n); const g = d.codigo.split('-'), m = Math.ceil(g.length / 2); if (g.length < 9) texto(x, d.codigo, 70, 946, `500 38px ${MONO}`, C.t); else (g.length > 14 ? [g.slice(0, m).join('-') + '-', g.slice(m).join('-')] : [d.codigo]).forEach((l, i) => texto(x, l, 70, 930 + i * 26, `500 21px ${MONO}`, C.t, 'left', 1100)); texto(x, 'Esta imagen es una evidencia de tu avance.', 1530, 930, `500 17px ${TXT}`, C.m, 'right'); texto(x, 'Tu archivo de respaldo (.json) guarda el trabajo completo.', 1530, 956, `500 17px ${TXT}`, C.m, 'right'); return blob(c); },
+  final: async (d, cfg) => { const [c, x] = await lienzo(); cab(x, cfg); x.strokeStyle = grad(x, 40, 1560); x.lineWidth = 3; rr(x, 40, 40, 1520, 920, 4); x.stroke(); texto(x, 'RECONOCIMIENTO', W / 2, 262, `700 26px ${TXT}`, C.n, 'center'); ajusta(x, d.nombre, 1360, 700, TIT, 104, 44); const f = x.font; texto(x, d.nombre, W / 2, 380, f, C.t, 'center'); if (d.grupo) texto(x, 'Grupo ' + d.grupo, W / 2, 428, `500 28px ${TXT}`, C.m, 'center');
+    parrafo(x, `Completó el curso virtual de Historia para 9.º año (EBI – UTU): ${d.mods || 13} módulos y ${d.act} actividades sobre el Uruguay en el mundo de los siglos XX y XXI. Alcanzó el nivel Constructor de memoria colectiva.`, W / 2, 506, `500 32px ${TXT}`, C.t, 1330, 46, 3, 'center');
+    [[d.nota + ' %', 'EVALUACIÓN FINAL', C.d], [d.promedio + ' %', 'PROMEDIO', C.te], [d.tiempo, 'TIEMPO DE TRABAJO', C.n]].forEach(([a, b, col], i) => { panel(x, 190 + i * 420, 660, 380, 150); texto(x, a, 380 + i * 420, 742, `700 54px ${TIT}`, col, 'center', 340); texto(x, b, 380 + i * 420, 782, `700 17px ${TXT}`, C.m, 'center'); });
+    texto(x, d.fecha, 100, 912, `500 24px ${TXT}`, C.m); texto(x, cfg.profesor, 1500, 896, `600 28px ${TIT}`, C.t, 'right'); texto(x, `${cfg.asignatura} ${cfg.anio}`, 1500, 928, `500 20px ${TXT}`, C.m, 'right'); return blob(c); }
+};
+})(globalThis);
