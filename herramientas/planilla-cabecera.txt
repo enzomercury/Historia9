@@ -1,0 +1,60 @@
+/* =====================================================================
+   PLANILLA DEL CURSO · recibe los avances en una planilla de Google.
+   Va en Extensiones → Apps Script de una planilla tuya, y se publica como
+   aplicación web (Ejecutar como: Yo · Acceso: Cualquier persona).
+
+   Hojas que crea:
+     Estudiantes  una fila legible por estudiante (podés ordenar y filtrar)
+     avances      datos del panel docente. No la edites.
+     trabajos     textos y código de cada estudiante. No la edites.
+   Solo quien tenga la clave puede leer la lista o borrar.
+   ===================================================================== */
+const CLAVE_DOCENTE = '__CLAVE__';
+const MAX_ESTUDIANTES = 600, TROZO = 45000;
+
+function doGet() { return ContentService.createTextOutput('La planilla del curso está funcionando. Esta dirección se pega en el panel docente, en Ajustes.'); }
+function doPost(ev) {
+  let c = 200, d = null;
+  try { const p = JSON.parse(ev.postData.contents); d = atender_(p); }
+  catch (x) { c = x.c || 500; d = { error: x.c ? x.message : 'Error interno' }; if (!x.c) console.error(x && x.stack || x); }
+  return ContentService.createTextOutput(JSON.stringify({ c: c, d: d })).setMimeType(ContentService.MimeType.JSON);
+}
+function falla_(c, m) { const x = new Error(m); x.c = c; return x; }
+
+/* Intentos fallidos de clave o de código: 15 por minuto como máximo. */
+function freno_(que, suma) { const k = CacheService.getScriptCache(), n = Number(k.get(que) || 0); if (n >= 15) throw falla_(429, 'Demasiados intentos. Esperá un minuto.'); if (suma) k.put(que, String(n + 1), 60); }
+function docente_(p) { if (CLAVE_DOCENTE.length < 10 || /^__/.test(CLAVE_DOCENTE)) throw falla_(503, 'Falta poner la clave en el código de la planilla.'); freno_('clave'); if (String(p.clave || '') !== CLAVE_DOCENTE) { freno_('clave', true); throw falla_(401, 'Clave incorrecta'); } }
+
+const TITULOS = ['Nombre', 'Grupo', 'Progreso %', 'Promedio %', 'Evaluación final %', 'Módulos aprobados', 'Está en', 'Minutos', 'Clases', 'Salidas de la página', 'Insignias', 'Último envío', 'Clave interna'];
+function hoja_(n, t) { const l = SpreadsheetApp.getActiveSpreadsheet(); let h = l.getSheetByName(n); if (!h) { h = l.insertSheet(n); if (t) { h.getRange(1, 1, 1, t.length).setValues([t]).setFontWeight('bold'); h.setFrozenRows(1); } } return h; }
+function filaDe_(h, k, col) { const n = h.getLastRow(); if (!n) return 0; const v = h.getRange(1, col, n, 1).getValues(); for (let i = 0; i < n; i++) if (v[i][0] === k) return i + 1; return 0; }
+/* Cada trozo empieza con ~ para que la planilla nunca lo tome como fórmula, número o fecha. */
+function escribir_(h, k, t) { const f = [k]; for (let i = 0; i < t.length; i += TROZO) f.push('~' + t.slice(i, i + TROZO)); let n = filaDe_(h, k, 1); if (!n) n = h.getLastRow() + 1; else { const u = h.getLastColumn(); if (u > f.length) h.getRange(n, f.length + 1, 1, u - f.length).clearContent(); } if (h.getMaxColumns() < f.length) h.insertColumnsAfter(h.getMaxColumns(), f.length - h.getMaxColumns()); h.getRange(n, 1, 1, f.length).setValues([f]); }
+function unir_(f) { let t = ''; for (let i = 1; i < f.length && f[i] !== ''; i++) t += String(f[i]).slice(1); return t ? JSON.parse(t) : null; }
+function leer_(h, k) { const n = filaDe_(h, k, 1); return n ? unir_(h.getRange(n, 1, 1, h.getLastColumn()).getValues()[0]) : null; }
+function completo_(k) { const e = leer_(hoja_('avances'), k); if (e) e.borradores = leer_(hoja_('trabajos'), k) || {}; return e; }
+const seguro_ = function (v) { return typeof v === 'number' && isFinite(v) ? v : v == null ? '' : (/^[=+\-@'\t\r]/.test(v) ? "'" : '') + String(v).slice(0, 120); };
+const clave_ = function (id, llave) { return String(id) + '~' + String(llave).toUpperCase(); };
+function conTurno_(f) { const l = LockService.getScriptLock(); if (!l.tryLock(25000)) throw falla_(503, 'La planilla está ocupada. Se reintenta solo.'); try { return f(); } finally { SpreadsheetApp.flush(); l.releaseLock(); } }
+
+function atender_(p) {
+  const q = p.q || {};
+  switch (p.ruta) {
+    case 'GET /api/salud': return { ok: true, planilla: true };
+    case 'POST /api/progreso': {
+      let e; if (String(p.b).length > 1500000) throw falla_(413, 'Demasiado grande');
+      try { const b = JSON.parse(p.b); if (!b || !/^[A-Z0-9]{6}$/.test(b.llave)) throw new Error('Falta la llave'); e = N.sanear(b); } catch (x) { throw falla_(400, x.message); }
+      return conTurno_(function () { const k = clave_(e.id, e.llave), a = hoja_('avances'), v = completo_(k); if (!v && a.getLastRow() >= MAX_ESTUDIANTES) throw falla_(507, 'La planilla está llena.'); const f = v ? N.fusionar(v, e) : e, tr = f.borradores; delete f.borradores;
+        escribir_(a, k, JSON.stringify(f)); escribir_(hoja_('trabajos'), k, JSON.stringify(tr));
+        const x = p.x || {}, h = hoja_('Estudiantes', TITULOS), n = filaDe_(h, k, TITULOS.length) || h.getLastRow() + 1; h.getRange(n, 1, 1, TITULOS.length).setValues([[f.nombre, f.grupo, x.progreso, x.promedio, x.final, x.modulos, x.donde, x.minutos, x.clases, N.salidas(f).length, x.insignias].map(seguro_).concat([new Date(), k])]); return { ok: true, recibido: new Date().toISOString() }; }); }
+    case 'GET /api/progreso': { freno_('codigo'); const v = completo_(clave_(N.idDe(N.limpiarNombre(q.nombre), N.limpiarNombre(q.grupo).slice(0, 20)), q.llave || '')); if (!v) { freno_('codigo', true); throw falla_(404, 'No encontrado'); } return v; }
+    case 'GET /api/estudiantes': { docente_(p); const h = hoja_('avances'), n = h.getLastRow(); if (!n) return []; return h.getRange(1, 1, n, h.getLastColumn()).getValues().map(function (f) { try { return f[0] ? unir_(f) : null; } catch (x) { console.error('Fila ilegible: ' + f[0]); return null; } }).filter(Boolean); }
+    case 'GET /api/estudiante': { docente_(p); const v = completo_(clave_(q.id, q.llave)); if (!v) throw falla_(404, 'No encontrado'); return v; }
+    case 'DELETE /api/progreso': { docente_(p); return conTurno_(function () { const k = clave_(q.id, q.llave); [['avances', 1], ['trabajos', 1], ['Estudiantes', TITULOS.length]].forEach(function (x) { const h = hoja_(x[0], x[0] === 'Estudiantes' ? TITULOS : null), n = filaDe_(h, k, x[1]); if (n) h.deleteRow(n); }); return { ok: true }; }); }
+  }
+  throw falla_(404, 'No existe');
+}
+
+/* ===== Desde acá: núcleo del curso (generado, no lo edites) ===== */
+if (typeof globalThis.crypto === 'undefined') globalThis.crypto = { getRandomValues: function (a) { for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256); return a; } };
+if (typeof globalThis.TextEncoder === 'undefined') globalThis.TextEncoder = function () { this.encode = function (s) { return Uint8Array.from(unescape(encodeURIComponent(s)), function (c) { return c.charCodeAt(0); }); }; };

@@ -1,0 +1,17 @@
+# No publicar nunca en el repositorio público
+contenido/
+pruebas/
+docs/
+servidor/
+datos/
+respaldos/
+*.csv
+*.xlsx
+*.zip
+*respaldo*.json
+*seguimiento*
+.env
+*.pem
+*.key
+node_modules/
+.DS_Store
