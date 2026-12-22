@@ -87,7 +87,7 @@ N.indexar = curso => {
   return ix;
 };
 N.pasosDe = m => m.lecciones.flatMap(l => l.pasos);
-N.minutosLeccion = l => l.pasos.reduce((a, p) => a + (p.min || 0), 0);
+N.minutosLeccion = l => l.pasos.reduce((a, p) => a + (p.opc ? 0 : p.min || 0), 0);
 N.minutosModulo = m => m.lecciones.reduce((a, l) => a + N.minutosLeccion(l), 0);
 
 /* ---------- Estado del estudiante ---------- */
